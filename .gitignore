@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# dataset (download from Kaggle, see README)
+fake_job_postings.csv
+data/
+
+# model artifacts
+*.pkl
+*.joblib
+*.pt

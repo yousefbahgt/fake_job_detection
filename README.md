@@ -1,172 +1,95 @@
 # Fake Job Posting Detection
 
-A machine learning project for detecting fraudulent job postings using classical machine learning, TF-IDF-based NLP, class-imbalance handling, ensemble learning, and frozen Transformer feature extraction.
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-blue)
 
-## Project Overview
+Detecting fraudulent job ads with TF-IDF features, class-imbalance handling, stacking ensembles and frozen DistilBERT embeddings. Built for the Samsung Innovation Campus Data Analytics track.
 
-Online job platforms can contain fraudulent postings designed to mislead applicants or obtain personal and financial information. This project formulates fake job detection as a **binary classification** problem:
+The best model, a stacking ensemble, reaches **F1 0.850** (precision 0.950, recall 0.769) on a held-out test set where only 4.8% of postings are fake.
 
-- `0` → Legitimate
-- `1` → Fraudulent
+## The problem
 
-The project uses the **EMSCAD** fake job postings dataset containing **17,880 job postings**, with approximately **4.8% fraudulent postings**.
+Fake job posts are used to collect personal and financial details from applicants. The task here is binary classification: `0` for a legitimate posting, `1` for a fraudulent one.
 
-Because the dataset is highly imbalanced, model evaluation focuses on **Precision, Recall, F1-score, and ROC-AUC**, rather than relying on Accuracy alone.
+With 866 fraudulent postings out of 17,880, a model that always says "legitimate" scores 95% accuracy and catches nothing. That is why every comparison below uses precision, recall, F1 and ROC-AUC, and accuracy is only reported for completeness.
 
 ## Dataset
 
-The project uses the **Real / Fake Job Posting Prediction** dataset from Kaggle, based on the Employment Scam Aegean Dataset (EMSCAD).
+[Real / Fake Job Posting Prediction](https://www.kaggle.com/datasets/shivamb/real-or-fake-fake-jobposting-prediction) on Kaggle, based on the Employment Scam Aegean Dataset (EMSCAD). It has 17,880 postings and 18 attributes: free text (title, company profile, description, requirements, benefits), categorical fields (employment type, experience, education, industry, function, location, department, salary range) and binary flags (telecommuting, company logo, screening questions).
 
-**Dataset:** [Real / Fake Job Posting Prediction](https://www.kaggle.com/datasets/shivamb/real-or-fake-fake-jobposting-prediction)
+The CSV is not included. Download `fake_job_postings.csv` and put it next to the notebook.
 
-The dataset contains **17,880 job postings** with **18 attributes**, including:
+## Preprocessing
 
-- **17,014 legitimate postings**
-- **866 fraudulent postings**
+One shared pipeline feeds every experiment:
 
-The dataset includes features such as:
+- Missing values filled with `"Unknown"`.
+- Text cleaned: HTML tags, URLs, emails, punctuation and extra whitespace removed, then lowercased.
+- Main text fields concatenated into one document.
+- Extra features for text length, whether salary, location, company profile and benefits are given, and a `missing_fields_count`.
 
-- Job title
-- Location
-- Department
-- Salary range
-- Company profile
-- Description
-- Requirements
-- Benefits
-- Employment type
-- Required experience
-- Required education
-- Industry
-- Function
-- Telecommuting
-- Company logo availability
-- Questions availability
-
-> The original dataset is not included in this repository.
-
-## Data Cleaning & Feature Engineering
-
-The shared preprocessing pipeline includes:
-
-- Handling missing values using `"Unknown"`
-- Text cleaning and normalization
-- Removing HTML tags, URLs, emails, punctuation, and extra whitespace
-- Combining the main job-posting text fields
-- Creating text-length features
-- Creating information-availability features such as salary, location, company profile, and benefits availability
-- Creating a `missing_fields_count` feature
-
-All experiments use an **80/20 stratified train/test split with `random_state=42`**.
+All experiments share an 80/20 stratified train/test split with `random_state=42`. Oversampling is applied to the training data only, and decision thresholds are tuned on a validation split carved out of the training set, never on the test set.
 
 ## Experiments
 
-### 1. Classical Machine Learning
+1. **Classical ML.** TF-IDF on text plus categorical and numeric features, across several classifiers. Logistic Regression was best at F1 0.720.
+2. **Richer text context.** Using `title + description + requirements + benefits` as the TF-IDF document raised Logistic Regression to F1 0.822.
+3. **Imbalance handling.** Random oversampling (ROS) and SMOTE on the training split. Logistic Regression with ROS reached F1 0.832 (precision 0.863, recall 0.803). SMOTE gave the same F1 with higher precision (0.883) and lower recall (0.786).
+4. **Ensembles.** Hard voting and stacking. The stacking model combines Logistic Regression + ROS, Linear SVC + ROS, Random Forest + SMOTE and XGBoost + SMOTE, with a Logistic Regression meta-learner.
+5. **Frozen DistilBERT.** Job text goes through a frozen DistilBERT, gets mean-pooled into a vector and is joined with the numeric features. XGBoost with a tuned threshold was the best classifier on top.
 
-Compared multiple classical classifiers using TF-IDF text features, categorical features, and numerical/information-availability features.
+## Results
 
-**Best F1-score:** Logistic Regression — **0.720**
+Test-set scores of the best model from each experiment:
 
-### 2. Text Context + Numerical Features
-
-Combined the main text fields:
-
-`title + description + requirements + benefits`
-
-and represented the text using TF-IDF.
-
-**Best model:** Logistic Regression
-
-- F1: **0.822**
-- Recall: **0.803**
-- Precision: **0.842**
-- ROC-AUC: **0.983**
-
-This showed that richer job-posting text improved performance.
-
-### 3. Class-Imbalance Handling
-
-Applied **Random Over-Sampling (ROS)** and **SMOTE** only to the training data.
-
-**Best F1-score:** Logistic Regression + ROS
-
-- F1: **0.832**
-- Recall: **0.803**
-- Precision: **0.863**
-- ROC-AUC: **0.985**
-
-Logistic Regression + SMOTE achieved the same F1-score of **0.832**, with a precision of **0.883** and recall of **0.786**.
-
-### 4. Ensemble Learning
-
-Two ensemble strategies were evaluated:
-
-- Hard Voting
-- Stacking
-
-The Stacking ensemble combines:
-
-- Logistic Regression + ROS
-- Linear SVC + ROS
-- Random Forest + SMOTE
-- XGBoost + SMOTE
-
-A Logistic Regression model is used as the meta-learner.
-
-**Best overall result: Stacking**
-
-| Metric | Score |
-|---|---:|
-| Accuracy | 0.987 |
-| Precision | 0.950 |
-| Recall | 0.769 |
-| F1-score | **0.850** |
-| ROC-AUC | 0.983 |
-
-### 5. Frozen DistilBERT Feature Extraction
-
-A pre-trained DistilBERT model was used as a **frozen feature extractor** rather than fine-tuning its weights.
-
-Pipeline:
-
-`Job Text → Tokenization → Frozen DistilBERT → Mean Pooling → Numerical Features → Classifier`
-
-The best configuration used XGBoost with threshold tuning.
-
-- F1: **0.773**
-- Recall: **0.688**
-- Precision: **0.881**
-- ROC-AUC: **0.982**
-- PR-AUC: **0.866**
-
-The frozen Transformer approach did not outperform the Stacking ensemble on this dataset.
-
-## Overall Results
-
-| Experiment | Best Model | F1 | Recall | Precision | ROC-AUC |
-|---|---|---:|---:|---:|---:|
+| Experiment | Best model | F1 | Recall | Precision | ROC-AUC |
+| --- | --- | ---: | ---: | ---: | ---: |
 | Classical ML | Logistic Regression | 0.720 | 0.734 | 0.706 | 0.946 |
-| Text + Numerical | Logistic Regression | 0.822 | 0.803 | 0.842 | 0.983 |
-| Imbalance Handling | Logistic Regression + ROS | **0.832** | 0.803 | 0.863 | 0.985 |
-| Ensemble Learning | **Stacking** | **0.850** | 0.769 | 0.950 | 0.983 |
-| Frozen Transformer | DistilBERT + XGBoost | 0.773 | 0.688 | 0.881 | 0.982 |
+| Text + numeric | Logistic Regression | 0.822 | 0.803 | 0.842 | 0.983 |
+| Imbalance handling | Logistic Regression + ROS | 0.832 | 0.803 | 0.863 | 0.985 |
+| Ensemble | **Stacking** | **0.850** | 0.769 | **0.950** | 0.983 |
+| Frozen transformer | DistilBERT + XGBoost | 0.773 | 0.688 | 0.881 | 0.982 |
 
-## Final Result
+The frozen DistilBERT model had a PR-AUC of 0.866.
 
-The **Stacking Ensemble** achieved the best overall F1-score among the evaluated approaches:
+What the results say:
 
-**F1-score = 0.850**
+- Stacking has the best F1, mostly through precision. It flags fewer real jobs as fake, but it misses about 23% of the fake ones.
+- Logistic Regression + ROS is almost as good (F1 0.832) and catches more fakes (recall 0.803). It is one model instead of four, which makes it the easier choice to deploy and explain.
+- Frozen DistilBERT embeddings did worse than TF-IDF here. Fine-tuning the transformer instead of freezing it is the obvious next experiment.
 
-It provided the strongest balance between Precision and Recall in the experiments.
+## Limitations
 
-**Logistic Regression + ROS** also performed strongly in the class-imbalance experiment, achieving an F1-score of **0.832**, while providing a simpler individual-model alternative.
+- All five experiments were compared on the same test set, so the winning score is slightly optimistic. A final check on data the comparison never touched would give a cleaner number.
+- The dataset comes from one source and one period. Scam wording changes over time, so performance on current job boards is unknown.
+- DistilBERT was used frozen, so the transformer result is a lower bound for that family of models.
 
-## Repository Contents
+## How to run
+
+```bash
+git clone https://github.com/yousefbahgt/fake_job_detection.git
+cd fake_job_detection
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt jupyter
+# download fake_job_postings.csv from Kaggle into this folder
+jupyter notebook Fake_Job_Detection_project.ipynb
+```
+
+The DistilBERT experiment runs much faster on a GPU (Colab or Kaggle work fine).
+
+## Repository contents
 
 ```text
 fake_job_detection/
-├── README.md
+├── Fake_Job_Detection_project.ipynb      all experiments, with outputs
+├── Fake_Job_Posting_Detection_Report.pdf written report
+├── Fake_Job_Detection_Presentation.pptx  presentation slides
 ├── requirements.txt
-├── Fake_Job_Detection_project.ipynb
-├── Fake_Job_Posting_Detection_Report Final.pdf
-└── Fake_Job_Detection_Presentation.pptx
+└── LICENSE
+```
+
+## License
+
+MIT. The dataset keeps its own license on Kaggle.
