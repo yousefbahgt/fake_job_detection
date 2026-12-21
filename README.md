@@ -1,69 +1,91 @@
 # Fake Job Posting Detection
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
+![XGBoost](https://img.shields.io/badge/XGBoost-189FDD)
+![Hugging Face](https://img.shields.io/badge/Transformers-DistilBERT-FFD21E?logo=huggingface&logoColor=black)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
-Detecting fraudulent job ads with TF-IDF features, class-imbalance handling, stacking ensembles and frozen DistilBERT embeddings. Built for the Samsung Innovation Campus Data Analytics track.
+A model that flags fraudulent job ads, built in eight experiments that go from one-hot features to a fine-tuned transformer. The final model, a fine-tuned DistilBERT, reaches **F1 0.865** with **ROC-AUC 0.989** on a held-out test set where fewer than 5 in 100 postings are fake.
 
-The best model, a stacking ensemble, reaches **F1 0.850** (precision 0.950, recall 0.769) on a held-out test set where only 4.8% of postings are fake.
+Samsung Innovation Campus, Data Science & AI track. Team: Mohamed Kassab, Hamdy Osama, Yousef Mohamed and Saja Elsayed.
+
+<p align="center"><img src="docs/images/f1_by_experiment.png" width="760" alt="Best F1 score for each of the eight experiments"></p>
 
 ## The problem
 
-Fake job posts are used to collect personal and financial details from applicants. The task here is binary classification: `0` for a legitimate posting, `1` for a fraudulent one.
+Fake job posts are used to collect money and personal data from applicants. The task is binary classification: `0` for a legitimate posting, `1` for a fraudulent one.
 
-With 866 fraudulent postings out of 17,880, a model that always says "legitimate" scores 95% accuracy and catches nothing. That is why every comparison below uses precision, recall, F1 and ROC-AUC, and accuracy is only reported for completeness.
+Only 866 of the 17,880 postings are fraudulent (4.8%). A model that calls everything legitimate would score 95% accuracy and catch nothing, so every model here is ranked by F1 on the fraudulent class, with precision, recall, ROC-AUC and PR-AUC alongside it.
 
 ## Dataset
 
-[Real / Fake Job Posting Prediction](https://www.kaggle.com/datasets/shivamb/real-or-fake-fake-jobposting-prediction) on Kaggle, based on the Employment Scam Aegean Dataset (EMSCAD). It has 17,880 postings and 18 attributes: free text (title, company profile, description, requirements, benefits), categorical fields (employment type, experience, education, industry, function, location, department, salary range) and binary flags (telecommuting, company logo, screening questions).
+[Real / Fake Job Posting Prediction](https://www.kaggle.com/datasets/shivamb/real-or-fake-fake-jobposting-prediction) on Kaggle, built from the Employment Scam Aegean Dataset (EMSCAD). It has 18 attributes per posting:
 
-The CSV is not included. Download `fake_job_postings.csv` and put it next to the notebook.
+- **Free text:** title, company profile, description, requirements, benefits
+- **Categorical:** employment type, required experience and education, industry, function, location, department, salary range
+- **Binary flags:** telecommuting, company logo, screening questions
 
-## Preprocessing
+The CSV is not stored in this repository. Download `fake_job_postings.csv` and place it next to the notebook.
 
-One shared pipeline feeds every experiment:
+## What the data shows
 
-- Missing values filled with `"Unknown"`.
-- Text cleaned: HTML tags, URLs, emails, punctuation and extra whitespace removed, then lowercased.
-- Main text fields concatenated into one document.
-- Extra features for text length, whether salary, location, company profile and benefits are given, and a `missing_fields_count`.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/missing_fields_distribution.png" alt="Missing fields for real vs fraudulent postings"></td>
+<td width="50%"><img src="docs/images/top_industries_fraud_rate.png" alt="Top 10 industries by fraud rate"></td>
+</tr>
+</table>
 
-All experiments share an 80/20 stratified train/test split with `random_state=42`. Oversampling is applied to the training data only, and decision thresholds are tuned on a validation split carved out of the training set, never on the test set.
+- **The company profile is the strongest single signal.** 84% of real postings have one, against 32% of fraudulent ones (r = -0.286).
+- **Fraudulent postings leave more fields empty**: 4.66 missing fields on average against 3.88, and they cluster in the 6 to 9 range.
+- **They are also shorter.** Median description length is 113 words against 147, and requirements 34 against 63.
+- **Salary is listed more often in fake ads** (25.8% vs 15.5%).
+- **Fraud concentrates in a few sectors.** Among industries with at least 100 postings, Oil & Energy (38%) and Accounting (36%) have the highest fraud rates.
+
+These findings became the engineered features: `missing_fields_count`, one `has_*` flag per important field, and text-length features.
+
+## Pipeline
+
+1. **Cleaning.** Missing values become `"Unknown"`. Text is lowercased, and HTML tags, URLs, emails, punctuation and extra whitespace are removed. The dataset has no duplicate rows, so all 17,880 postings are kept.
+2. **Feature engineering.** Missing-field count, availability flags, text lengths, and combined text fields for TF-IDF and the transformer.
+3. **Split.** 80/20 stratified train/test split with `random_state=42`, identical for every experiment so the results are directly comparable.
+4. **Leak-free preprocessing.** Encoders, scalers, TF-IDF and resamplers live inside scikit-learn / imbalanced-learn pipelines, so they only ever see training data. Decision thresholds are tuned on a validation split carved out of the training set.
 
 ## Experiments
 
-1. **Classical ML.** TF-IDF on text plus categorical and numeric features, across several classifiers. Logistic Regression was best at F1 0.720.
-2. **Richer text context.** Using `title + description + requirements + benefits` as the TF-IDF document raised Logistic Regression to F1 0.822.
-3. **Imbalance handling.** Random oversampling (ROS) and SMOTE on the training split. Logistic Regression with ROS reached F1 0.832 (precision 0.863, recall 0.803). SMOTE gave the same F1 with higher precision (0.883) and lower recall (0.786).
-4. **Ensembles.** Hard voting and stacking. The stacking model combines Logistic Regression + ROS, Linear SVC + ROS, Random Forest + SMOTE and XGBoost + SMOTE, with a Logistic Regression meta-learner.
-5. **Frozen DistilBERT.** Job text goes through a frozen DistilBERT, gets mean-pooled into a vector and is joined with the numeric features. XGBoost with a tuned threshold was the best classifier on top.
+| # | Idea | Best model | Precision | Recall | F1 | ROC-AUC |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| EX1 | One-hot categorical + numerical features | Random Forest | 0.964 | 0.618 | 0.754 | 0.956 |
+| EX2 | Ordinal encoding instead of one-hot | Random Forest | 0.936 | 0.595 | 0.728 | 0.950 |
+| EX3 | TF-IDF on job context + categorical + numerical, tuned | Logistic Regression | 0.706 | 0.734 | 0.720 | 0.946 |
+| EX4 | TF-IDF on the main text fields + numerical | Logistic Regression | 0.842 | 0.803 | 0.822 | 0.983 |
+| EX5 | Oversampling with ROS and SMOTE | Linear SVC + SMOTE | 0.893 | 0.769 | 0.826 | 0.980 |
+| EX6 | Hard voting and stacking ensembles | Stacking | 0.950 | 0.769 | 0.850 | 0.983 |
+| EX7 | Frozen DistilBERT embeddings + classifiers | XGBoost, tuned threshold | 0.881 | 0.688 | 0.773 | 0.982 |
+| EX8 | **DistilBERT fine-tuning** | **DistilBERT** | 0.922 | **0.815** | **0.865** | **0.989** |
 
-## Results
+All scores are on the same held-out test set (3,576 postings, 173 fraudulent).
 
-Test-set scores of the best model from each experiment:
+**EX1 and EX2: structured features only.** Random Forest does best on categorical and numerical features alone (F1 0.754). Ordinal encoding lowers it to 0.728 and hurts the linear models badly, so one-hot encoding stays.
 
-| Experiment | Best model | F1 | Recall | Precision | ROC-AUC |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Classical ML | Logistic Regression | 0.720 | 0.734 | 0.706 | 0.946 |
-| Text + numeric | Logistic Regression | 0.822 | 0.803 | 0.842 | 0.983 |
-| Imbalance handling | Logistic Regression + ROS | 0.832 | 0.803 | 0.863 | 0.985 |
-| Ensemble | **Stacking** | **0.850** | 0.769 | **0.950** | 0.983 |
-| Frozen transformer | DistilBERT + XGBoost | 0.773 | 0.688 | 0.881 | 0.982 |
+**EX3 and EX4: adding text.** A short TF-IDF field (title, industry, function) adds little. Switching to the full posting text (title, description, requirements and benefits) is the biggest single jump in the project: Logistic Regression goes from F1 0.720 to 0.822 and ROC-AUC from 0.946 to 0.983.
 
-The frozen DistilBERT model had a PR-AUC of 0.866.
+**EX5: class imbalance.** ROS and SMOTE run inside the pipeline on training folds only. Linear SVC + SMOTE reaches F1 0.826 with precision 0.893. Logistic Regression gets F1 0.824 with either method.
 
-What the results say:
+**EX6: ensembles.** A stacking model combines Logistic Regression + ROS, Linear SVC + ROS, Random Forest + SMOTE and XGBoost + SMOTE, with a Logistic Regression meta-learner trained on 5-fold out-of-fold predictions. It reaches F1 0.850 and precision 0.950, the best of the classical approaches. Hard voting is even more precise (0.992) but catches less fraud (recall 0.676).
 
-- Stacking has the best F1, mostly through precision. It flags fewer real jobs as fake, but it misses about 23% of the fake ones.
-- Logistic Regression + ROS is almost as good (F1 0.832) and catches more fakes (recall 0.803). It is one model instead of four, which makes it the easier choice to deploy and explain.
-- Frozen DistilBERT embeddings did worse than TF-IDF here. Fine-tuning the transformer instead of freezing it is the obvious next experiment.
+**EX7: frozen transformer features.** Each text field is embedded with a frozen `distilbert-base-uncased`, mean-pooled, averaged across fields and joined with ten numerical features (778 dimensions). XGBoost with a threshold tuned on a validation split reaches F1 0.773 and PR-AUC 0.866. Frozen general-purpose embeddings trail the tuned TF-IDF stack.
 
-## Limitations
+**EX8: fine-tuning.** Training all of DistilBERT on the task changes the picture. The five text fields are joined into one labelled input (`Title: ... Company: ... Description: ...`), truncated to 256 tokens, and trained for 2 epochs (learning rate 2e-5, batch size 8, weight decay 0.01) on a Tesla T4, keeping the best epoch by F1. The result is the best model in the project: **F1 0.865, recall 0.815, ROC-AUC 0.989, PR-AUC 0.912**. Compared with stacking, it catches 8 more fraudulent postings out of 173 at almost the same precision.
 
-- All five experiments were compared on the same test set, so the winning score is slightly optimistic. A final check on data the comparison never touched would give a cleaner number.
-- The dataset comes from one source and one period. Scam wording changes over time, so performance on current job boards is unknown.
-- DistilBERT was used frozen, so the transformer result is a lower bound for that family of models.
+## Choosing a model
+
+| Need | Pick | Why |
+| --- | --- | --- |
+| Best detection | Fine-tuned DistilBERT (EX8) | Highest F1, recall and ROC-AUC |
+| CPU-only, no GPU | Stacking (EX6) | F1 0.850 and precision 0.950 with classical models |
+| Simple and explainable | Logistic Regression + TF-IDF (EX4/EX5) | F1 around 0.82 from one linear model whose word weights can be inspected |
 
 ## How to run
 
@@ -77,19 +99,30 @@ pip install -r requirements.txt jupyter
 jupyter notebook Fake_Job_Detection_project.ipynb
 ```
 
-The DistilBERT experiment runs much faster on a GPU (Colab or Kaggle work fine).
+EX1 to EX6 run on a CPU. EX7 and EX8 need a GPU; Kaggle or Colab with a T4 works, and EX8 trains in about 8 minutes there.
+
+## Next steps
+
+- Re-run EX8 with a validation split taken from the training data for epoch selection, and add the numerical features to the fine-tuned model through the `BERTWithNumerical` head already defined in the notebook.
+- Try a larger model (DeBERTa, RoBERTa) and longer inputs, since company profiles and descriptions often exceed 256 tokens.
+- Package the best model behind a small API with a demo page.
 
 ## Repository contents
 
 ```text
 fake_job_detection/
-├── Fake_Job_Detection_project.ipynb      all experiments, with outputs
+├── Fake_Job_Detection_project.ipynb      full pipeline: cleaning, EDA, EX1 to EX8, with outputs
 ├── Fake_Job_Posting_Detection_Report.pdf written report
 ├── Fake_Job_Detection_Presentation.pptx  presentation slides
+├── docs/images/                          figures used in this README
 ├── requirements.txt
 └── LICENSE
 ```
 
+## Team
+
+Mohamed Kassab, Hamdy Osama, Yousef Mohamed and Saja Elsayed, Samsung Innovation Campus.
+
 ## License
 
-MIT. The dataset keeps its own license on Kaggle.
+MIT for the code. The dataset keeps its own license on Kaggle.

@@ -8,3 +8,4 @@ seaborn
 torch
 transformers
 datasets
+accelerate
